@@ -1,0 +1,59 @@
+# Compiled files
+*.o
+*.out
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+.Python
+env/
+venv/
+.venv/
+pip-log.txt
+
+# Java
+*.class
+*.jar
+*.war
+*.ear
+target/
+
+# C#
+bin/
+obj/
+*.suo
+*.user
+*.userprefs
+*.pidb
+*.booproj
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# OS
+.DS_Store
+Thumbs.db
+*.bak
+
+# Build outputs
+build/
+dist/
+*.log
+
+# Temporary files
+tmp/
+temp/
+*.tmp
