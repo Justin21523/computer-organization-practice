@@ -20,6 +20,10 @@
   - 對應工具：`05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
   - 重點：`block_size`/`ways`/L2/寫入策略 對 hit rate、memory traffic、AMAT-like 的影響
   - 讀我：`notebooks/docs/week3_cache_parameter_tuning.md`
+- `notebooks/week4_vm_mapping_affects_cache.ipynb`：Week 4（VM→Cache）看 TLB thrashing + mapping 如何改變 cache 衝突（Day 1–4）
+  - 對應工具：`05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py` + `05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
+  - 重點：sets > 64 時 index 用到 PPN bits、frame allocation order 導致 set 分佈改變、TLB thrashing 對 E2E-like 的影響
+  - 讀我：`notebooks/docs/week4_vm_mapping_affects_cache.md`
 
 ## 使用方式
 
