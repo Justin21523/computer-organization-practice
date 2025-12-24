@@ -12,6 +12,10 @@
 - `notebooks/week1_tlb_vm_practice.ipynb`：Week 1（TLB/VM）實作觀察（Day 6–7 + 參數掃描）
   - 對應工具：`05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py`
   - 重點：TLB hit/miss、page fault、frames replacement（LRU/FIFO）、平均 cycles（簡化模型）
+- `notebooks/week2_end_to_end_va_to_cache.ipynb`：Week 2（端到端）把 VA→PA→Cache 串起來（Day 1–5）
+  - 對應工具：`05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py` + `05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
+  - 重點：E2E-like（VM avg + Cache AMAT-like）、`tlb_entries`/`num_frames`/L2 參數掃描
+  - 讀我：`notebooks/docs/week2_end_to_end_va_to_cache.md`
 
 ## 使用方式
 
