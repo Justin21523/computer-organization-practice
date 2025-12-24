@@ -162,7 +162,9 @@ Hit Rate = 3/7 ≈ 42.9%
 - [2025/12/24：Set-Associative Cache（支援 LRU / FIFO）實作說明](./docs/20251224-set-associative-cache.md)
 - [2025/12/24：可參數化 CLI（支援 --cache-size/--block-size/--ways/--policy/--address-bits）](./docs/20251224-cli-parameterized-simulator.md)
 - [2025/12/24：自動化測試（unittest）新增說明](./docs/20251224-unittest-cache-simulator.md)
+- [2025/12/24：補齊寫入策略（WT/WB + WA/NWA）unittest 測試說明](./docs/20251224-unittest-write-policies.md)
 - [2025/12/24：寫入策略（Write-Through / Write-Back）與寫入配置（Write-Allocate / No-Write-Allocate）](./docs/20251224-write-policies.md)
+- [2025/12/24：兩層快取（L1/L2）+ AMAT（可設定 latency）實作說明](./docs/20251224-two-level-cache-amat.md)
 
 ## 測試
 

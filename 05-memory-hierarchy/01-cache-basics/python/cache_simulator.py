@@ -138,6 +138,21 @@ def parse_addresses_from_file(path: str) -> List[int]:  # Backwards-compatible h
     return [event.address for event in parse_accesses_from_file(path)]  # Discard op info (assume reads).
 
 
+def reconstruct_block_base_address(  # Reconstruct a block-aligned base address from tag/index fields.
+    tag: int,  # Tag value of the cache line being referenced.
+    set_index: int,  # Set index value of the cache line being referenced.
+    offset_bits: int,  # Number of offset bits (log2(block_size)).
+    index_bits: int,  # Number of index bits (log2(num_sets)).
+) -> int:  # Return a block-aligned byte address representing the start of that cached block.
+    """
+    Reconstruct a block base address from (tag, set_index) for a given cache geometry.
+
+    This is useful when a cache evicts a line and we want to model a write-back to the next level.
+    """
+    block_number = (tag << index_bits) | set_index  # Combine tag and index into a single block number.
+    return block_number << offset_bits  # Convert block number into byte address by shifting by offset bits.
+
+
 @dataclass  # Use @dataclass to avoid boilerplate when storing per-line metadata. 
 class CacheLine:  # Represent a single cache line (a specific "way" inside one cache set). 
     valid: bool = False  # Track whether the line currently holds a meaningful tag (Valid bit). 
@@ -718,6 +733,60 @@ def build_arg_parser() -> argparse.ArgumentParser:  # Provide a small CLI to run
         default=32,  # Default to 32-bit because it is common in textbook examples and embedded contexts.
         help="Address width in bits (default: 32).",  # Provide short help for `--help` output.
     )
+    parser.add_argument(  # Add L1 hit latency so users can compute AMAT-like averages from a trace.
+        "--l1-hit-latency",  # Use an explicit name because multi-level caches may have different hit times.
+        type=int,  # Parse as integer cycles for simple AMAT calculations.
+        default=1,  # Default to 1 cycle for typical textbook examples (L1 hit is "fast").
+        help="L1 hit latency in cycles (default: 1).",  # Explain meaning and default.
+    )
+    parser.add_argument(  # Add optional L2 cache size to enable a 2-level cache hierarchy simulation.
+        "--l2-cache-size",  # Use an explicit name so users can discover it via `--help`.
+        type=int,  # Parse as integer bytes so configuration is consistent with L1 cache_size.
+        default=0,  # Default to 0 to disable L2 and keep single-level behavior as the baseline.
+        help="L2 cache size in bytes; 0 disables L2 (default: 0).",  # Describe enable/disable behavior.
+    )
+    parser.add_argument(  # Add an L2 block size option so users can explore different line sizes across levels.
+        "--l2-block-size",  # Use explicit naming to avoid confusion with L1 block size.
+        type=int,  # Parse as integer bytes so configuration is concrete.
+        default=64,  # Default to 64B to match typical cache-line sizes.
+        help="L2 block size in bytes (default: 64).",  # Provide short help text.
+    )
+    parser.add_argument(  # Add an L2 associativity option to explore conflict behavior at L2.
+        "--l2-ways",  # Use "ways" to match L1's --ways naming convention.
+        type=int,  # Parse as integer because associativity is a count.
+        default=8,  # Default to 8-way as a common L2 associativity in many systems.
+        help="L2 associativity (N-way) (default: 8).",  # Provide short help text.
+    )
+    parser.add_argument(  # Add an L2 replacement policy option so users can explore L2 replacement effects.
+        "--l2-policy",  # Keep name consistent with L1's --policy option.
+        choices=["lru", "fifo"],  # Restrict to supported policies for determinism and clarity.
+        default="lru",  # Default to LRU because it is common and tends to perform well.
+        help="L2 replacement policy: lru or fifo (default: lru).",  # Provide short help text.
+    )
+    parser.add_argument(  # Add an L2 write-policy option because write policies can differ across cache levels.
+        "--l2-write-policy",  # Use explicit naming to reduce confusion between L1 and L2 knobs.
+        choices=["write-through", "write-back"],  # Restrict to canonical names for clarity.
+        default="write-back",  # Default to write-back because it is common for lower cache levels.
+        help="L2 write policy: write-through or write-back (default: write-back).",  # Provide short help text.
+    )
+    parser.add_argument(  # Add an L2 write-allocation option to explore WA/NWA at L2 independently.
+        "--l2-write-allocate",  # Use explicit naming to match L1's --write-allocate option.
+        choices=["write-allocate", "no-write-allocate"],  # Restrict to canonical names for clarity.
+        default="write-allocate",  # Default to write-allocate because it pairs naturally with write-back.
+        help="L2 write-miss allocation: write-allocate or no-write-allocate (default: write-allocate).",  # Help text.
+    )
+    parser.add_argument(  # Add L2 hit latency so users can compute 2-level AMAT-like averages from a trace.
+        "--l2-hit-latency",  # Use explicit naming because hit time differs by cache level.
+        type=int,  # Parse as integer cycles for simple AMAT calculations.
+        default=10,  # Default to 10 cycles as a typical "slower than L1" textbook value.
+        help="L2 hit latency in cycles (default: 10).",  # Explain meaning and default.
+    )
+    parser.add_argument(  # Add memory latency to model the miss penalty beyond L2 (or beyond L1 if L2 disabled).
+        "--memory-latency",  # Use explicit naming to match AMAT formulas in textbooks.
+        type=int,  # Parse as integer cycles so the model stays simple and deterministic.
+        default=100,  # Default to 100 cycles as a common simplified DRAM miss penalty figure.
+        help="Main memory latency per transaction in cycles (default: 100).",  # Explain meaning and default.
+    )
     input_group = parser.add_mutually_exclusive_group()  # Ensure users provide addresses via one input method.
     input_group.add_argument(  # Allow specifying an address sequence directly on the command line.
         "--addresses",  # Provide CLI input without needing a file (useful for quick experiments).
@@ -744,6 +813,16 @@ def build_arg_parser() -> argparse.ArgumentParser:  # Provide a small CLI to run
         action="store_true",  # Store True when flag present; otherwise False.
         help="Print final cache state (sets/ways).",  # Explain what this flag controls.
     )
+    parser.add_argument(  # Add a flag to print L2 access history when running with an enabled L2 cache.
+        "--trace-l2",  # Keep flag explicit so users can choose L1 trace, L2 trace, or both.
+        action="store_true",  # Store True when flag present; otherwise False.
+        help="Print L2 access history (only meaningful when --l2-cache-size > 0).",  # Explain flag behavior.
+    )
+    parser.add_argument(  # Add a flag to print final L2 cache state when running with an enabled L2 cache.
+        "--state-l2",  # Keep flag explicit so users can choose whether to show L2 contents.
+        action="store_true",  # Store True when flag present; otherwise False.
+        help="Print final L2 cache state (only meaningful when --l2-cache-size > 0).",  # Explain flag behavior.
+    )
     parser.add_argument(  # Add an option to select which demo(s) to run.
         "--demo",  # Use a clear flag name that communicates intent.
         choices=["all", "basic", "conflict", "sequential", "policy"],  # Restrict to known demo keys.
@@ -769,38 +848,117 @@ def main() -> None:  # Entry point that runs demos in a deterministic order.
         else:  # Otherwise, parse from file when --addr-file is used.
             accesses = parse_accesses_from_file(args.addr_file)  # Load and parse file-based read/write accesses.
 
-        cache = SetAssociativeCache(  # Construct a cache using CLI-provided geometry and replacement policy.
-            cache_size=args.cache_size,  # Use user-specified cache size in bytes.
-            block_size=args.block_size,  # Use user-specified block size in bytes.
-            associativity=args.ways,  # Use user-specified associativity (ways per set).
-            replacement_policy=args.policy,  # Use user-specified replacement policy (lru|fifo).
-            address_bits=args.address_bits,  # Use user-specified address width for bit-field calculations.
-            write_policy=args.write_policy,  # Use user-specified write policy (write-through|write-back).
-            write_allocate_policy=args.write_allocate,  # Use user-specified write-miss allocation (WA|NWA).
+        l1_cache = SetAssociativeCache(  # Construct L1 cache using CLI-provided geometry and replacement policy.
+            cache_size=args.cache_size,  # Use user-specified L1 cache size in bytes.
+            block_size=args.block_size,  # Use user-specified L1 block size in bytes.
+            associativity=args.ways,  # Use user-specified L1 associativity (ways per set).
+            replacement_policy=args.policy,  # Use user-specified L1 replacement policy (lru|fifo).
+            address_bits=args.address_bits,  # Use user-specified address width for Tag/Index/Offset calculations.
+            write_policy=args.write_policy,  # Use user-specified L1 write policy (write-through|write-back).
+            write_allocate_policy=args.write_allocate,  # Use user-specified L1 write-miss allocation (WA|NWA).
         )
-        cache.print_config()  # Print configuration so users can verify Tag/Index/Offset sizes.
 
-        for access in accesses:  # Iterate through the provided access sequence in order.
-            cache.access(access.address, is_write=access.is_write)  # Run each read/write access through the simulator.
+        l2_enabled = args.l2_cache_size > 0  # Enable L2 only when the user provides a positive L2 cache size.
+        l2_cache: Optional[SetAssociativeCache] = None  # Default L2 to None so single-level behavior is preserved.
+        if l2_enabled:  # Create L2 cache only when explicitly enabled to keep defaults simple.
+            l2_cache = SetAssociativeCache(  # Construct L2 cache using CLI-provided L2 geometry and policies.
+                cache_size=args.l2_cache_size,  # Use user-specified L2 cache size in bytes.
+                block_size=args.l2_block_size,  # Use user-specified L2 block size in bytes.
+                associativity=args.l2_ways,  # Use user-specified L2 associativity (ways per set).
+                replacement_policy=args.l2_policy,  # Use user-specified L2 replacement policy (lru|fifo).
+                address_bits=args.address_bits,  # Reuse the same address width for simplicity (same VA bits).
+                write_policy=args.l2_write_policy,  # Use user-specified L2 write policy (write-through|write-back).
+                write_allocate_policy=args.l2_write_allocate,  # Use user-specified L2 write-miss allocation (WA|NWA).
+            )
+
+        if l2_enabled:  # Print both L1 and L2 configuration to make the hierarchy explicit to the learner.
+            print("\n[L1]")  # Label configuration output so users can distinguish cache levels quickly.
+            l1_cache.print_config()  # Print L1 configuration so users can verify derived bit widths.
+            print("\n[L2]")  # Label configuration output so users can distinguish cache levels quickly.
+            l2_cache.print_config()  # Print L2 configuration so users can verify derived bit widths.
+        else:  # If L2 is disabled, print only the single cache configuration (legacy behavior).
+            l1_cache.print_config()  # Print L1-only configuration so users can verify derived bit widths.
+
+        l2_accesses = 0  # Count how many L2 accesses are issued by L1 misses/write-through/write-backs.
+        if l2_cache is None:  # Single-level mode: each L1 "memory" transaction goes directly to main memory.
+            for access in accesses:  # Iterate through the provided access sequence in order.
+                l1_cache.access(access.address, is_write=access.is_write)  # Run each read/write access through L1.
+        else:  # Two-level mode: translate L1's lower-level traffic into L2 accesses.
+            for access in accesses:  # Iterate through the provided access sequence in order.
+                l1_cache.access(access.address, is_write=access.is_write)  # Run each read/write access through L1.
+                l1_entry = l1_cache.access_history[-1]  # Read the last trace entry to see L1's lower-level traffic.
+
+                if l1_entry["mem_write"] and l1_entry["write_back"]:  # Handle L1 dirty eviction write-back to L2.
+                    evicted_tag = l1_entry["evicted_tag"]  # Extract evicted tag so we can reconstruct the block address.
+                    if evicted_tag is not None:  # Only valid evictions have a tag; cold fills have no eviction.
+                        evicted_base = reconstruct_block_base_address(  # Reconstruct evicted block base for write-back.
+                            tag=evicted_tag,  # Provide evicted tag from the trace entry.
+                            set_index=l1_entry["set_index"],  # Provide set index from the trace entry.
+                            offset_bits=l1_cache.offset_bits,  # Use L1 geometry to reconstruct the correct block address.
+                            index_bits=l1_cache.index_bits,  # Use L1 geometry to reconstruct the correct block address.
+                        )
+                        l2_cache.access(evicted_base, is_write=True)  # Model the write-back as a write into L2.
+                        l2_accesses += 1  # Count this L2 access so AMAT-like cycle accounting can include L2 hit time.
+
+                if l1_entry["mem_read"]:  # Handle L1 block fill requests (read miss or write miss with WA).
+                    l2_cache.access(access.address, is_write=False)  # Model the fill as a read access into L2.
+                    l2_accesses += 1  # Count this L2 access so AMAT-like cycle accounting can include L2 hit time.
+
+                if l1_entry["mem_write"] and not l1_entry["write_back"]:  # Handle write-through or bypass writes to L2.
+                    l2_cache.access(access.address, is_write=True)  # Model the lower-level write as a write into L2.
+                    l2_accesses += 1  # Count this L2 access so AMAT-like cycle accounting can include L2 hit time.
 
         print("\n摘要 (Summary)")  # Print a short bilingual summary header after simulation finishes.
         print("-" * 60)  # Print a divider to frame the summary section.
-        total_accesses = cache.hits + cache.misses  # Compute total accesses so percentages are easy to interpret.
-        eviction_rate = 0.0 if total_accesses == 0 else cache.evictions / total_accesses  # Compute eviction rate.
-        print(f"Total accesses: {total_accesses}")  # Print total number of accesses processed.
-        print(f"Reads: {cache.reads}, Writes: {cache.writes}")  # Print read/write mix for policy tradeoff understanding.
-        print(f"Hits: {cache.hits}")  # Print hit count for transparency and cross-checking.
-        print(f"Misses: {cache.misses}")  # Print miss count for transparency and cross-checking.
-        print(f"Hit rate: {cache.get_hit_rate():.2%}")  # Print hit rate as a percentage for quick comparison.
-        print(f"Evictions: {cache.evictions}")  # Print eviction count to quantify replacement activity.
-        print(f"Eviction rate: {eviction_rate:.2%}")  # Print eviction rate as a percentage of total accesses.
-        print(f"Memory reads: {cache.memory_reads}")  # Print block reads from memory to show miss cost.
-        print(f"Memory writes: {cache.memory_writes} (write-backs: {cache.write_backs})")  # Print memory writes breakdown.
+        total_accesses = l1_cache.hits + l1_cache.misses  # Compute total accesses so percentages are easy to interpret.
+        eviction_rate = 0.0 if total_accesses == 0 else l1_cache.evictions / total_accesses  # Compute L1 eviction rate.
+        print(f"Total accesses: {total_accesses}")  # Print total number of top-level accesses processed.
+        print(f"Reads: {l1_cache.reads}, Writes: {l1_cache.writes}")  # Print read/write mix for policy tradeoff understanding.
+        print(f"L1 Hits: {l1_cache.hits}, L1 Misses: {l1_cache.misses}, L1 Hit rate: {l1_cache.get_hit_rate():.2%}")  # L1 stats.
+        print(f"L1 Evictions: {l1_cache.evictions} (rate: {eviction_rate:.2%})")  # Print L1 eviction count/rate.
 
-        if args.trace:  # Optionally print per-access history when requested.
-            cache.print_access_history(max_entries=args.max_trace)  # Print trace table, optionally truncated.
-        if args.state:  # Optionally print final cache contents when requested.
-            cache.print_cache_state()  # Print set/way state so users can see which tags remain.
+        if l2_cache is None:  # Single-level summary: L1 talks directly to main memory.
+            memory_transactions = l1_cache.memory_reads + l1_cache.memory_writes  # Count total memory transactions in 1-level mode.
+            total_cycles = (  # Compute a simple AMAT-like total-cycle estimate from per-transaction latencies.
+                args.l1_hit_latency * total_accesses  # Pay L1 hit latency for every access (tag lookup time).
+                + args.memory_latency * memory_transactions  # Pay main-memory latency for each miss fill / memory write.
+            )
+            avg_cycles = 0.0 if total_accesses == 0 else total_cycles / total_accesses  # Convert total cycles into average cycles.
+
+            print(f"Memory reads: {l1_cache.memory_reads}")  # Print block reads from memory to show miss cost.
+            print(f"Memory writes: {l1_cache.memory_writes} (write-backs: {l1_cache.write_backs})")  # Print memory writes breakdown.
+            print(f"Latency model: L1={args.l1_hit_latency}cy, Mem={args.memory_latency}cy")  # Echo latency model for reproducibility.
+            print(f"Average access time (AMAT-like): {avg_cycles:.2f} cycles")  # Print computed average access time.
+        else:  # Two-level summary: L1 talks to L2, and L2 talks to main memory.
+            l1_to_l2_reads = l1_cache.memory_reads  # Interpret L1 memory_reads as L1->L2 block read transactions.
+            l1_to_l2_writes = l1_cache.memory_writes  # Interpret L1 memory_writes as L1->L2 write transactions.
+            l2_to_mem_reads = l2_cache.memory_reads  # Interpret L2 memory_reads as L2->Memory block read transactions.
+            l2_to_mem_writes = l2_cache.memory_writes  # Interpret L2 memory_writes as L2->Memory write transactions.
+
+            total_cycles = (  # Compute a simple 2-level AMAT-like total-cycle estimate using observed transactions.
+                args.l1_hit_latency * total_accesses  # Pay L1 hit latency for every access (tag lookup time).
+                + args.l2_hit_latency * l2_accesses  # Pay L2 hit latency for each L2 access issued by L1 traffic.
+                + args.memory_latency * (l2_to_mem_reads + l2_to_mem_writes)  # Pay memory latency for each L2->memory transaction.
+            )
+            avg_cycles = 0.0 if total_accesses == 0 else total_cycles / total_accesses  # Convert total cycles into average cycles.
+
+            print(f"L1->L2 reads: {l1_to_l2_reads}")  # Print how many block fills L1 requested from L2.
+            print(f"L1->L2 writes: {l1_to_l2_writes} (write-backs: {l1_cache.write_backs})")  # Print L1 write traffic breakdown.
+            print(f"L2 accesses (derived): {l2_accesses}")  # Print derived L2 accesses for cycle accounting transparency.
+            print(f"L2 Hit rate: {l2_cache.get_hit_rate():.2%}")  # Print L2 aggregate hit rate for quick comparison.
+            print(f"L2->Mem reads: {l2_to_mem_reads}")  # Print block reads from memory triggered by L2 misses/fills.
+            print(f"L2->Mem writes: {l2_to_mem_writes} (write-backs: {l2_cache.write_backs})")  # Print L2 write traffic breakdown.
+            print(f"Latency model: L1={args.l1_hit_latency}cy, L2={args.l2_hit_latency}cy, Mem={args.memory_latency}cy")  # Echo model.
+            print(f"Average access time (AMAT-like): {avg_cycles:.2f} cycles")  # Print computed average access time.
+
+        if args.trace:  # Optionally print per-access history when requested (L1 trace).
+            l1_cache.print_access_history(max_entries=args.max_trace)  # Print L1 trace table, optionally truncated.
+        if args.trace_l2 and l2_cache is not None:  # Optionally print L2 trace table when requested and L2 exists.
+            l2_cache.print_access_history(max_entries=args.max_trace)  # Print L2 trace table, optionally truncated.
+        if args.state:  # Optionally print final L1 cache contents when requested.
+            l1_cache.print_cache_state()  # Print L1 set/way state so users can see which tags remain.
+        if args.state_l2 and l2_cache is not None:  # Optionally print final L2 cache contents when requested.
+            l2_cache.print_cache_state()  # Print L2 set/way state so users can see which tags remain.
     else:  # If no address input was provided, fall back to built-in teaching demos.
         if args.demo in {"all", "basic"}:  # Decide whether to run the basic demo based on CLI selection.
             demo_basic()  # Run demo 1: basic cache operation with 2-way associativity.
