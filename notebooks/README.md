@@ -16,6 +16,10 @@
   - 對應工具：`05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py` + `05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
   - 重點：E2E-like（VM avg + Cache AMAT-like）、`tlb_entries`/`num_frames`/L2 參數掃描
   - 讀我：`notebooks/docs/week2_end_to_end_va_to_cache.md`
+- `notebooks/week3_cache_parameter_tuning.ipynb`：Week 3（Cache 調參）用 trace 掃參數看統計（Day 1–5）
+  - 對應工具：`05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
+  - 重點：`block_size`/`ways`/L2/寫入策略 對 hit rate、memory traffic、AMAT-like 的影響
+  - 讀我：`notebooks/docs/week3_cache_parameter_tuning.md`
 
 ## 使用方式
 
