@@ -24,6 +24,10 @@
   - 對應工具：`05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py` + `05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
   - 重點：sets > 64 時 index 用到 PPN bits、frame allocation order 導致 set 分佈改變、TLB thrashing 對 E2E-like 的影響
   - 讀我：`notebooks/docs/week4_vm_mapping_affects_cache.md`
+- `notebooks/week5_program_access_traces.ipynb`：Week 5（程式訪存 trace）row-major vs column-major vs blocked（Day 1–5）
+  - 對應工具：`05-memory-hierarchy/01-cache-basics/python/cache_simulator.py` + `05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py`
+  - 重點：2D array traversal 的 cache/TLB 直覺、blocking 的改善效果、E2E-like 趨勢分析
+  - 讀我：`notebooks/docs/week5_program_access_traces.md`
 
 ## 使用方式
 
