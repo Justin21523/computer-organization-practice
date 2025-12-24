@@ -28,6 +28,10 @@
   - 對應工具：`05-memory-hierarchy/01-cache-basics/python/cache_simulator.py` + `05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py`
   - 重點：2D array traversal 的 cache/TLB 直覺、blocking 的改善效果、E2E-like 趨勢分析
   - 讀我：`notebooks/docs/week5_program_access_traces.md`
+- `notebooks/week6_matrix_multiply_traces.ipynb`：Week 6（矩陣乘法）ijk vs ikj vs blocked（Day 1–4）
+  - 對應工具：`05-memory-hierarchy/01-cache-basics/python/cache_simulator.py` + `05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py`
+  - 重點：loop order / blocking 如何同時影響 cache 與 TLB；觀察 L1-only 與 L1+L2 的差異
+  - 讀我：`notebooks/docs/week6_matrix_multiply_traces.md`
 
 ## 使用方式
 
