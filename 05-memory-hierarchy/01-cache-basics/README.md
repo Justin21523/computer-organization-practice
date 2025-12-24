@@ -152,10 +152,14 @@ Hit Rate = 3/7 ≈ 42.9%
 
 | 檔案 | 語言 | 用途說明 |
 |------|------|----------|
-| [cache_simulator.py](./python/cache_simulator.py) | Python | 直接映射快取模擬器，可輸入位址序列觀察 Hit/Miss |
+| [cache_simulator.py](./python/cache_simulator.py) | Python | 快取模擬器（預設直接映射，支援 N-way、LRU/FIFO），可觀察 Hit/Miss 與替換行為 |
 | [access_pattern_demo.py](./python/access_pattern_demo.py) | Python | 比較 Row-major vs Column-major 存取的 Cache 效果 |
 | [cache_timing.c](./c/cache_timing.c) | C | 實際量測不同 Stride 存取的執行時間差異 |
 | [array_traversal.c](./c/array_traversal.c) | C | Row-major vs Column-major 的效能實測 |
+
+## 實作說明文件
+
+- [2025/12/24：Set-Associative Cache（支援 LRU / FIFO）實作說明](./docs/20251224-set-associative-cache.md)
 
 ---
 
