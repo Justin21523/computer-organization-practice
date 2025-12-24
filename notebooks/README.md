@@ -1,0 +1,32 @@
+# Notebooks（筆記本）
+
+本資料夾提供 **Python Jupyter Notebooks** 版本的學習單，方便你在同一份檔案中：
+- 直接執行本 repo 的模擬器（用 trace 調參數看統計）
+- 立刻把觀察、推論、疑問寫成筆記（Markdown 區塊）
+
+## 目前提供
+
+- `notebooks/week1_cache_practice.ipynb`：Week 1（Cache）實作觀察（Day 1–5）
+  - 對應工具：`05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
+  - 重點：Hit/Miss、Evictions、WT/WB + WA/NWA、L1/L2 + AMAT-like
+- `notebooks/week1_tlb_vm_practice.ipynb`：Week 1（TLB/VM）實作觀察（Day 6–7 + 參數掃描）
+  - 對應工具：`05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py`
+  - 重點：TLB hit/miss、page fault、frames replacement（LRU/FIFO）、平均 cycles（簡化模型）
+
+## 使用方式
+
+1) 確保你本機已安裝 Jupyter（`jupyter lab` 或 `jupyter notebook`）。  
+2) 在 repo 根目錄啟動後，開啟 `notebooks/` 內的 `.ipynb`。  
+3) 依序執行每個 section 的 code cell，並在「筆記區」補上你的觀察。
+
+> 筆記本內會自動尋找 repo root（透過 `.git/`），因此即使你在不同工作目錄啟動 Jupyter，通常也能正常運作。
+
+## 驗證（可選）
+
+若你有修改快取模擬器，建議先跑測試確保核心規則沒被改壞：
+
+```bash
+python3 -m unittest discover \
+  -s 05-memory-hierarchy/01-cache-basics/python/tests \
+  -p "test_*.py"
+```
