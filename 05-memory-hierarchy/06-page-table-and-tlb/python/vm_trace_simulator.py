@@ -228,6 +228,7 @@ class VirtualMemorySimulator:  # Simulate TLB + page table + limited physical fr
         tlb_hit_latency: int,  # Latency in cycles for a TLB hit. 
         pt_level_latency: int,  # Latency in cycles per page-table level walked on TLB miss. 
         page_fault_latency: int,  # Latency in cycles for handling a page fault (disk + OS) in teaching model. 
+        record_trace: bool = True,  # Whether to record per-access trace rows (needed only for --trace output/debug). 
     ) -> None:  # Return None because __init__ constructs object state. 
         if virtual_bits <= 0:  # Validate virtual address width to prevent nonsensical shifts. 
             raise ValueError("virtual_bits must be positive")  # Provide clear configuration errors. 
@@ -263,6 +264,7 @@ class VirtualMemorySimulator:  # Simulate TLB + page table + limited physical fr
         self.tlb_hit_latency = tlb_hit_latency  # Store configured TLB hit latency (cycles). 
         self.pt_level_latency = pt_level_latency  # Store configured per-level PT walk latency (cycles). 
         self.page_fault_latency = page_fault_latency  # Store configured page fault latency (cycles). 
+        self.record_trace = bool(record_trace)  # Store whether to keep per-access trace rows in memory. 
 
         self._time = 0  # Global logical time used for LRU/FIFO timestamps for pages. 
 
@@ -272,7 +274,7 @@ class VirtualMemorySimulator:  # Simulate TLB + page table + limited physical fr
         self.page_evictions = 0  # Count page evictions due to limited frames. 
         self.disk_writes = 0  # Count "disk writes" when evicting dirty pages (teaching simplification). 
 
-        self.trace: List[VMTraceRow] = []  # Store per-access outcomes for optional trace printing. 
+        self.trace: List[VMTraceRow] = []  # Store per-access outcomes for optional trace printing (when enabled). 
 
     def _split_va(self, virtual_address: int) -> Tuple[int, int]:  # Split VA into VPN and offset. 
         vpn = virtual_address >> self.offset_bits  # Extract VPN by shifting away the offset bits. 
@@ -397,20 +399,21 @@ class VirtualMemorySimulator:  # Simulate TLB + page table + limited physical fr
         physical_address = (ppn_final << self.offset_bits) | offset  # Combine PPN and offset to produce PA. 
         self.total_cycles += cycles  # Accumulate total cycles across all accesses for reporting. 
 
-        self.trace.append(  # Record trace row for optional printing and debugging. 
-            VMTraceRow(  # Construct a trace row with all fields needed for understanding the outcome. 
-                va=virtual_address,  # Store original virtual address. 
-                vpn=vpn,  # Store extracted VPN. 
-                offset=offset,  # Store extracted offset. 
-                is_write=is_write,  # Store operation type. 
-                tlb_hit=tlb_hit,  # Store whether translation hit in TLB. 
-                pt_hit=pt_hit or tlb_hit,  # Consider PT hit implied when TLB hit in this simplified model. 
-                page_fault=page_fault,  # Store whether a page fault occurred. 
-                evicted_vpn=evicted_vpn,  # Store which VPN was evicted, if any. 
-                pa=physical_address,  # Store computed physical address. 
-                cycles=cycles,  # Store cycles spent for this access. 
+        if self.record_trace:  # Only store per-access trace rows when explicitly enabled (saves memory on big traces). 
+            self.trace.append(  # Record trace row for optional printing and debugging. 
+                VMTraceRow(  # Construct a trace row with all fields needed for understanding the outcome. 
+                    va=virtual_address,  # Store original virtual address. 
+                    vpn=vpn,  # Store extracted VPN. 
+                    offset=offset,  # Store extracted offset. 
+                    is_write=is_write,  # Store operation type. 
+                    tlb_hit=tlb_hit,  # Store whether translation hit in TLB. 
+                    pt_hit=pt_hit or tlb_hit,  # Consider PT hit implied when TLB hit in this simplified model. 
+                    page_fault=page_fault,  # Store whether a page fault occurred. 
+                    evicted_vpn=evicted_vpn,  # Store which VPN was evicted, if any. 
+                    pa=physical_address,  # Store computed physical address. 
+                    cycles=cycles,  # Store cycles spent for this access. 
+                )
             )
-        )
 
         return physical_address  # Return physical address so callers can chain into cache simulation if desired. 
 
@@ -484,6 +487,7 @@ def main() -> None:  # CLI entry point.
         tlb_hit_latency=args.tlb_hit_latency,  # Pass configured TLB hit latency. 
         pt_level_latency=args.pt_level_latency,  # Pass configured PT per-level latency. 
         page_fault_latency=args.page_fault_latency,  # Pass configured page fault latency. 
+        record_trace=bool(args.trace),  # Record per-access rows only when user requests trace output (saves memory). 
     )
 
     for access in accesses:  # Run the trace in order so temporal locality is preserved. 
@@ -505,4 +509,3 @@ def main() -> None:  # CLI entry point.
 
 if __name__ == "__main__":  # Run main only when executed as a script. 
     main()  # Execute CLI entry point. 
-

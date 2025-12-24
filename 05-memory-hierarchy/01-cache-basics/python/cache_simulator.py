@@ -178,11 +178,13 @@ class SetAssociativeCache:  # Implement a configurable N-way set-associative cac
         address_bits: int = 32,  # Address width used for Tag/Index/Offset bit calculations.
         write_policy: str = "write-back",  # Write policy: write-through or write-back.
         write_allocate_policy: str = "write-allocate",  # Write-miss allocation: write-allocate or no-write-allocate.
+        record_history: bool = True,  # Whether to store per-access history entries (needed for trace printing).
     ) -> None:  # Return None because __init__ constructs object state.
         self.cache_size = cache_size  # Store configuration for printing and for later calculations.
         self.block_size = block_size  # Store configuration for printing and for later calculations.
         self.associativity = associativity  # Store configuration so we can derive number of sets.
         self.address_bits = address_bits  # Store configuration used to compute tag bit width.
+        self.record_history = bool(record_history)  # Store whether to keep all per-access history entries in memory.
 
         normalized_policy = replacement_policy.strip().lower()  # Normalize user input for robustness.
         if normalized_policy not in {"lru", "fifo"}:  # Validate supported replacement policies early.
@@ -255,6 +257,7 @@ class SetAssociativeCache:  # Implement a configurable N-way set-associative cac
         self.memory_writes = 0  # Count main-memory writes caused by write-through/no-allocate/write-back (traffic).
         self.write_backs = 0  # Count write-back events caused by evicting dirty lines (subset of memory_writes).
         self.access_history: List[Dict[str, Any]] = []  # Record each access for educational printing.
+        self.last_access: Optional[Dict[str, Any]] = None  # Store the most recent access record for cheap introspection.
         self._time = 0  # Maintain a monotonically increasing logical clock for LRU/FIFO metadata.
 
     def _extract_fields(self, address: int) -> Tuple[int, int, int]:  # Convert a raw address into fields.
@@ -420,23 +423,25 @@ class SetAssociativeCache:  # Implement a configurable N-way set-associative cac
         if used_way_index is not None:  # Only accesses that touched a cache line can report dirty state.
             dirty_after = self.sets[set_index][used_way_index].dirty  # Read dirty state from the final line state.
 
-        self.access_history.append(  # Append a structured record so demos/CLI can print a trace table.
-            {
-                "address": address,  # Store the raw byte address being accessed.
-                "is_write": is_write,  # Store operation type so traces can show read vs write.
-                "tag": tag,  # Store extracted tag field for teaching and debugging.
-                "set_index": set_index,  # Store extracted set index for teaching and debugging.
-                "offset": offset,  # Store extracted block offset for completeness (not used for hit/miss here).
-                "way": used_way_index,  # Store which way was used (None when NWA write misses bypass the cache).
-                "hit": is_hit,  # Store whether this access was a hit (True) or miss (False).
-                "evicted_tag": evicted_tag,  # Store evicted tag (None if no eviction occurred).
-                "allocated": allocated_on_miss,  # Store whether the cache allocated on this miss (WA vs NWA).
-                "mem_read": performed_memory_read,  # Store whether a memory read occurred during this access.
-                "mem_write": performed_memory_write,  # Store whether a memory write occurred during this access.
-                "write_back": performed_write_back,  # Store whether the memory write was specifically a write-back.
-                "dirty_after": dirty_after,  # Store dirty state after access for visibility into WB behavior.
-            }
-        )
+        access_record = {  # Build a structured record so callers can understand what happened on this access.
+            "address": address,  # Store the raw byte address being accessed.
+            "is_write": is_write,  # Store operation type so traces can show read vs write.
+            "tag": tag,  # Store extracted tag field for teaching and debugging.
+            "set_index": set_index,  # Store extracted set index for teaching and debugging.
+            "offset": offset,  # Store extracted block offset for completeness (not used for hit/miss here).
+            "way": used_way_index,  # Store which way was used (None when NWA write misses bypass the cache).
+            "hit": is_hit,  # Store whether this access was a hit (True) or miss (False).
+            "evicted_tag": evicted_tag,  # Store evicted tag (None if no eviction occurred).
+            "allocated": allocated_on_miss,  # Store whether the cache allocated on this miss (WA vs NWA).
+            "mem_read": performed_memory_read,  # Store whether a memory read occurred during this access.
+            "mem_write": performed_memory_write,  # Store whether a memory write occurred during this access.
+            "write_back": performed_write_back,  # Store whether the memory write was specifically a write-back.
+            "dirty_after": dirty_after,  # Store dirty state after access for visibility into WB behavior.
+        }  # End access_record dict.
+
+        self.last_access = access_record  # Store the latest record even when full history recording is disabled.
+        if self.record_history:  # Only keep the full history list when explicitly enabled (saves memory on big traces).
+            self.access_history.append(access_record)  # Append record so demos/CLI can print trace tables later.
 
         return is_hit  # Return hit/miss outcome so callers can compute their own stats if desired.
 
@@ -465,6 +470,7 @@ class SetAssociativeCache:  # Implement a configurable N-way set-associative cac
         self.memory_writes = 0  # Reset memory-write counter so per-run traffic stats start from zero.
         self.write_backs = 0  # Reset write-back counter so per-run traffic stats start from zero.
         self.access_history = []  # Reset history so printed traces reflect only the new run.
+        self.last_access = None  # Clear last-access record so stale per-run metadata cannot leak across experiments.
         self._time = 0  # Reset logical time to keep timestamps small and deterministic across runs.
 
     def print_config(self) -> None:  # Print configuration so learners can confirm Tag/Index/Offset math.
@@ -856,6 +862,7 @@ def main() -> None:  # Entry point that runs demos in a deterministic order.
             address_bits=args.address_bits,  # Use user-specified address width for Tag/Index/Offset calculations.
             write_policy=args.write_policy,  # Use user-specified L1 write policy (write-through|write-back).
             write_allocate_policy=args.write_allocate,  # Use user-specified L1 write-miss allocation (WA|NWA).
+            record_history=bool(args.trace),  # Record per-access history only when user requests trace output.
         )
 
         l2_enabled = args.l2_cache_size > 0  # Enable L2 only when the user provides a positive L2 cache size.
@@ -869,6 +876,7 @@ def main() -> None:  # Entry point that runs demos in a deterministic order.
                 address_bits=args.address_bits,  # Reuse the same address width for simplicity (same VA bits).
                 write_policy=args.l2_write_policy,  # Use user-specified L2 write policy (write-through|write-back).
                 write_allocate_policy=args.l2_write_allocate,  # Use user-specified L2 write-miss allocation (WA|NWA).
+                record_history=bool(args.trace_l2),  # Record L2 history only when user explicitly requests L2 trace.
             )
 
         if l2_enabled:  # Print both L1 and L2 configuration to make the hierarchy explicit to the learner.
@@ -886,7 +894,9 @@ def main() -> None:  # Entry point that runs demos in a deterministic order.
         else:  # Two-level mode: translate L1's lower-level traffic into L2 accesses.
             for access in accesses:  # Iterate through the provided access sequence in order.
                 l1_cache.access(access.address, is_write=access.is_write)  # Run each read/write access through L1.
-                l1_entry = l1_cache.access_history[-1]  # Read the last trace entry to see L1's lower-level traffic.
+                l1_entry = l1_cache.last_access  # Read the last access record to see L1's lower-level traffic.
+                if l1_entry is None:  # Guard against impossible state where no access record was produced.
+                    raise RuntimeError("L1 produced no last_access record")  # Fail loudly because simulation state is inconsistent.
 
                 if l1_entry["mem_write"] and l1_entry["write_back"]:  # Handle L1 dirty eviction write-back to L2.
                     evicted_tag = l1_entry["evicted_tag"]  # Extract evicted tag so we can reconstruct the block address.

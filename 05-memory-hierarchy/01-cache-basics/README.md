@@ -165,6 +165,7 @@ Hit Rate = 3/7 ≈ 42.9%
 - [2025/12/24：補齊寫入策略（WT/WB + WA/NWA）unittest 測試說明](./docs/20251224-unittest-write-policies.md)
 - [2025/12/24：寫入策略（Write-Through / Write-Back）與寫入配置（Write-Allocate / No-Write-Allocate）](./docs/20251224-write-policies.md)
 - [2025/12/24：兩層快取（L1/L2）+ AMAT（可設定 latency）實作說明](./docs/20251224-two-level-cache-amat.md)
+- [2025/12/24：大型 trace 記憶體優化（只在需要時記錄 per-access history）](./docs/20251224-large-trace-memory.md)
 
 ## 測試
 
