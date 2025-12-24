@@ -211,6 +211,12 @@ Offset = 0x678 (bits 11-0)
 
 ---
 
+## 程式碼工具
+
+- 範例/教學用模擬器（含 demo）：`05-memory-hierarchy/06-page-table-and-tlb/python/tlb_simulator.py`
+- Trace 驅動模擬器（支援 `--addresses/--addr-file`、TLB/Page LRU/FIFO、page fault/eviction 統計）：`05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py`
+- 實作說明文件：`05-memory-hierarchy/06-page-table-and-tlb/docs/20251224-vm-trace-simulator.md`
+
 ## 觀念檢查問題
 
 ### 問題：為什麼 TLB 通常用 Fully-Associative？
