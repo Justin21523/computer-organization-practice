@@ -160,6 +160,19 @@ Hit Rate = 3/7 ≈ 42.9%
 ## 實作說明文件
 
 - [2025/12/24：Set-Associative Cache（支援 LRU / FIFO）實作說明](./docs/20251224-set-associative-cache.md)
+- [2025/12/24：可參數化 CLI（支援 --cache-size/--block-size/--ways/--policy/--address-bits）](./docs/20251224-cli-parameterized-simulator.md)
+- [2025/12/24：自動化測試（unittest）新增說明](./docs/20251224-unittest-cache-simulator.md)
+- [2025/12/24：寫入策略（Write-Through / Write-Back）與寫入配置（Write-Allocate / No-Write-Allocate）](./docs/20251224-write-policies.md)
+
+## 測試
+
+目前此單元的 Python 測試使用標準庫 `unittest`，可在專案根目錄執行：
+
+```bash
+python3 -m unittest discover \
+  -s 05-memory-hierarchy/01-cache-basics/python/tests \
+  -p "test_*.py"
+```
 
 ---
 

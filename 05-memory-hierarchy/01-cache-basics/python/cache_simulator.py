@@ -26,12 +26,125 @@ def is_power_of_two(value: int) -> bool:  # Provide a tiny helper for cache-geom
     return value > 0 and (value & (value - 1)) == 0  # Use a standard bit trick to test powers of two.
 
 
+def normalize_whitespace_and_commas(text: str) -> str:  # Normalize common separators for address lists.
+    """Return text where commas are treated like spaces for easy splitting."""  # Keep parsing predictable.
+    return text.replace(",", " ")  # Replace commas because users often type CSV-like address sequences.
+
+
+def parse_int_auto_base(token: str) -> int:  # Parse integer tokens that may be decimal or hex (0x...).
+    """
+    Parse an integer token using Python's automatic base detection.
+
+    Examples:
+    - "64"   -> 64
+    - "0x40" -> 64
+    """
+    stripped = token.strip()  # Remove surrounding whitespace so int() receives a clean token.
+    if stripped == "":  # Reject empty tokens early to avoid confusing ValueError messages.
+        raise ValueError("empty address token")  # Provide a clear error message for malformed input.
+    value = int(stripped, 0)  # Use base=0 so "0x.." works while plain numbers stay decimal.
+    if value < 0:  # Reject negative values because addresses are non-negative in this model.
+        raise ValueError("address must be non-negative")  # Keep semantics aligned with hardware reality.
+    return value  # Return parsed integer value to the caller.
+
+@dataclass  # Use a dataclass to represent one access event (read/write + address) for CLI/file inputs. 
+class AccessEvent:  # Store a single access operation so the simulator can later support writes. 
+    is_write: bool  # True for write operations, False for read operations. 
+    address: int  # Byte address of the access (non-negative integer). 
+
+
+def parse_access_event_token(token: str) -> AccessEvent:  # Parse one token into an AccessEvent.
+    """
+    Parse a single access token.
+
+    Supported formats:
+    - "123"     -> read address 123
+    - "0x40"    -> read address 64
+    - "r:123"   -> read address 123
+    - "w:0x40"  -> write address 64
+    """
+    stripped = token.strip()  # Remove surrounding whitespace so the parser can reason about the raw token.
+    if stripped == "":  # Reject empty tokens early to avoid ambiguous parsing behavior.
+        raise ValueError("empty access token")  # Provide a clear error message for malformed input.
+
+    operation_text = "r"  # Default to read when the token has no explicit prefix.
+    address_text = stripped  # Default address text is the full token (overridden when prefix is present).
+    if ":" in stripped:  # Support an explicit "r:" / "w:" prefix for read/write specification.
+        operation_text, address_text = stripped.split(":", 1)  # Split once so we only parse the first prefix.
+
+    operation_normalized = operation_text.strip().lower()  # Normalize operation text for case-insensitive matching.
+    if operation_normalized in {"r", "read"}:  # Accept "r" or "read" as a read operation.
+        is_write = False  # Mark this AccessEvent as a read.
+    elif operation_normalized in {"w", "write"}:  # Accept "w" or "write" as a write operation.
+        is_write = True  # Mark this AccessEvent as a write.
+    else:  # Reject unknown operation prefixes so users notice mistakes early.
+        raise ValueError("access token prefix must be r: or w: (or read:/write:)")  # Explain allowed prefixes.
+
+    address_value = parse_int_auto_base(address_text)  # Parse the address part (supports decimal and 0x hex).
+    return AccessEvent(is_write=is_write, address=address_value)  # Return a structured access event to the caller.
+
+
+def parse_accesses_from_tokens(tokens: List[str]) -> List[AccessEvent]:  # Convert CLI tokens into access events.
+    """
+    Parse a list of CLI tokens into a list of AccessEvent objects.
+
+    This supports both:
+    - `--addresses 0 64 128`
+    - `--addresses 0,64,128` (single token with commas)
+    - `--addresses w:0 r:64 w:0x80` (explicit read/write)
+    """
+    accesses: List[AccessEvent] = []  # Accumulate parsed access events in order so simulation is deterministic.
+    for token in tokens:  # Iterate through each raw CLI token passed by argparse.
+        normalized = normalize_whitespace_and_commas(token)  # Treat commas as spaces to support CSV-like input.
+        for part in normalized.split():  # Split on whitespace after normalization to extract atomic values.
+            accesses.append(parse_access_event_token(part))  # Parse each token into a structured access event.
+    if not accesses:  # Reject empty access lists because simulation would have no meaningful output.
+        raise ValueError("no addresses provided")  # Keep CLI error message short and user-facing.
+    return accesses  # Return parsed access list to caller.
+
+def parse_accesses_from_file(path: str) -> List[AccessEvent]:  # Load and parse an access list from a text file.
+    """
+    Parse access events from a file.
+
+    File format:
+    - One token per line OR comma-separated / whitespace-separated tokens per line.
+    - Supports decimal ("64") and hex ("0x40").
+    - Supports optional read/write prefixes: "r:64", "w:0x40".
+    - Lines starting with '#' are treated as comments.
+    """
+    accesses: List[AccessEvent] = []  # Accumulate parsed access events across all lines in the file.
+    with open(path, "r", encoding="utf-8") as handle:  # Open file in text mode for simple parsing.
+        for line in handle:  # Iterate line-by-line to keep memory usage small and behavior predictable.
+            stripped = line.strip()  # Remove newline and surrounding whitespace from each line.
+            if stripped == "":  # Skip empty lines so files can be formatted with spacing.
+                continue  # Continue to next line because there is nothing to parse here.
+            if stripped.startswith("#"):  # Allow comment lines to document input sequences.
+                continue  # Continue to next line because comments are not addresses.
+            normalized = normalize_whitespace_and_commas(stripped)  # Support comma-separated lists per line.
+            for part in normalized.split():  # Split the line into tokens using whitespace as delimiter.
+                accesses.append(parse_access_event_token(part))  # Parse each token into a structured access event.
+    if not accesses:  # Reject empty files (or comment-only files) as invalid input sequences.
+        raise ValueError("address file contained no addresses")  # Provide a clear error message to users.
+    return accesses  # Return the parsed access events to the caller.
+
+
+def parse_addresses_from_tokens(tokens: List[str]) -> List[int]:  # Backwards-compatible helper for read-only inputs.
+    """Parse tokens as read-only addresses (legacy helper)."""  # Keep old name available for older materials.
+    return [event.address for event in parse_accesses_from_tokens(tokens)]  # Discard op info (assume reads).
+
+
+def parse_addresses_from_file(path: str) -> List[int]:  # Backwards-compatible helper for read-only inputs.
+    """Parse a file as read-only addresses (legacy helper)."""  # Keep old name available for older materials.
+    return [event.address for event in parse_accesses_from_file(path)]  # Discard op info (assume reads).
+
+
 @dataclass  # Use @dataclass to avoid boilerplate when storing per-line metadata. 
 class CacheLine:  # Represent a single cache line (a specific "way" inside one cache set). 
     valid: bool = False  # Track whether the line currently holds a meaningful tag (Valid bit). 
     tag: Optional[int] = None  # Store the tag currently resident in the line (None when invalid). 
     inserted_at: int = 0  # Store the logical time when the line was last filled (for FIFO). 
     last_used: int = 0  # Store the logical time when the line was last accessed (for LRU). 
+    dirty: bool = False  # Track whether the line has been modified (needed for write-back policy). 
 
 
 class SetAssociativeCache:  # Implement a configurable N-way set-associative cache simulator.
@@ -48,6 +161,8 @@ class SetAssociativeCache:  # Implement a configurable N-way set-associative cac
         associativity: int = 1,  # Number of ways per set (1=direct-mapped, lines=fully associative).
         replacement_policy: str = "lru",  # Replacement policy used when a set is full (lru|fifo).
         address_bits: int = 32,  # Address width used for Tag/Index/Offset bit calculations.
+        write_policy: str = "write-back",  # Write policy: write-through or write-back.
+        write_allocate_policy: str = "write-allocate",  # Write-miss allocation: write-allocate or no-write-allocate.
     ) -> None:  # Return None because __init__ constructs object state.
         self.cache_size = cache_size  # Store configuration for printing and for later calculations.
         self.block_size = block_size  # Store configuration for printing and for later calculations.
@@ -58,6 +173,24 @@ class SetAssociativeCache:  # Implement a configurable N-way set-associative cac
         if normalized_policy not in {"lru", "fifo"}:  # Validate supported replacement policies early.
             raise ValueError("replacement_policy must be 'lru' or 'fifo'")  # Fail fast on bad input.
         self.replacement_policy = normalized_policy  # Save normalized policy for consistent comparisons.
+
+        write_policy_raw = write_policy.strip().lower().replace("_", "-")  # Normalize write-policy text for matching.
+        if write_policy_raw in {"write-through", "writethrough", "wt"}:  # Accept common spellings for write-through.
+            normalized_write_policy = "write-through"  # Store a canonical internal value for comparisons.
+        elif write_policy_raw in {"write-back", "writeback", "wb"}:  # Accept common spellings for write-back.
+            normalized_write_policy = "write-back"  # Store a canonical internal value for comparisons.
+        else:  # Reject unknown write policies early so users can correct typos quickly.
+            raise ValueError("write_policy must be 'write-through' or 'write-back'")  # Explain allowed values.
+        self.write_policy = normalized_write_policy  # Save normalized write policy for access-path logic.
+
+        allocate_raw = write_allocate_policy.strip().lower().replace("_", "-")  # Normalize allocation-policy text.
+        if allocate_raw in {"write-allocate", "writeallocate", "wa"}:  # Accept common spellings for write-allocate.
+            normalized_allocate_policy = "write-allocate"  # Store a canonical internal value for comparisons.
+        elif allocate_raw in {"no-write-allocate", "no-writeallocate", "nwa"}:  # Accept common spellings for NWA.
+            normalized_allocate_policy = "no-write-allocate"  # Store a canonical internal value for comparisons.
+        else:  # Reject unknown allocation policies early so users can correct typos quickly.
+            raise ValueError("write_allocate_policy must be 'write-allocate' or 'no-write-allocate'")  # Explain allowed.
+        self.write_allocate_policy = normalized_allocate_policy  # Save normalized allocation policy for write-miss logic.
 
         if cache_size <= 0:  # Reject non-positive cache sizes because geometry would be meaningless.
             raise ValueError("cache_size must be a positive integer")  # Provide clear configuration errors.
@@ -96,6 +229,16 @@ class SetAssociativeCache:  # Implement a configurable N-way set-associative cac
 
         self.hits = 0  # Count cache hits across all accesses.
         self.misses = 0  # Count cache misses across all accesses.
+        self.evictions = 0  # Count how many times a valid line was replaced (i.e., a real eviction occurred).
+        self.reads = 0  # Count number of read accesses (used to compute read-only hit/miss metrics).
+        self.writes = 0  # Count number of write accesses (used to compute write-only hit/miss metrics).
+        self.read_hits = 0  # Count read hits so we can compare read vs write behavior.
+        self.read_misses = 0  # Count read misses so we can compare read vs write behavior.
+        self.write_hits = 0  # Count write hits so we can compare policy impact on writes.
+        self.write_misses = 0  # Count write misses so we can compare policy impact on writes.
+        self.memory_reads = 0  # Count main-memory block reads caused by misses/allocations (memory traffic).
+        self.memory_writes = 0  # Count main-memory writes caused by write-through/no-allocate/write-back (traffic).
+        self.write_backs = 0  # Count write-back events caused by evicting dirty lines (subset of memory_writes).
         self.access_history: List[Dict[str, Any]] = []  # Record each access for educational printing.
         self._time = 0  # Maintain a monotonically increasing logical clock for LRU/FIFO metadata.
 
@@ -151,44 +294,136 @@ class SetAssociativeCache:  # Implement a configurable N-way set-associative cac
 
         return victim_way_index  # Return the selected way index to be filled (evicting if necessary).
 
-    def access(self, address: int) -> bool:  # Perform one cache access and return hit(True)/miss(False).
-        self._time += 1  # Increment logical time so we can timestamp FIFO/LRU metadata consistently.
+    def access(self, address: int, is_write: bool = False) -> bool:  # Simulate one read/write access, return hit(True)/miss(False).
+        self._time += 1  # Increment logical time so FIFO/LRU metadata can be updated deterministically.
 
-        tag, set_index, offset = self._extract_fields(address)  # Break the address into fields.
-        hit_way_index = self._find_hit_way(set_index, tag)  # Check whether any way in the set contains the tag.
+        tag, set_index, offset = self._extract_fields(address)  # Break the address into fields used for cache lookup.
+        hit_way_index = self._find_hit_way(set_index, tag)  # Search the set to see whether the tag is already present.
 
-        evicted_tag: Optional[int] = None  # Track what tag was evicted (if any) for access-history printing.
-        if hit_way_index is not None:  # Handle cache hit path (tag found in one of the ways).
-            self.hits += 1  # Update hit counter for hit-rate calculation.
-            cache_line = self.sets[set_index][hit_way_index]  # Select the matching cache line in the set.
-            cache_line.last_used = self._time  # Update recency for LRU (FIFO does not care, but harmless).
-            is_hit = True  # Record access result for both return value and history bookkeeping.
-            used_way_index = hit_way_index  # Record which way serviced the hit for history printing.
-        else:  # Handle cache miss path (tag not found in the set).
-            self.misses += 1  # Update miss counter for hit-rate calculation.
-            victim_way_index = self._select_victim_way(set_index)  # Choose a way to fill (or evict+fill).
-            cache_line = self.sets[set_index][victim_way_index]  # Select the victim cache line object to modify.
-            evicted_tag = cache_line.tag if cache_line.valid else None  # Record evicted tag only if line was valid.
-            cache_line.valid = True  # Mark line valid because we are "loading" a new block into this way.
-            cache_line.tag = tag  # Install the new tag into the selected way.
-            cache_line.inserted_at = self._time  # Timestamp fill time for FIFO (defines arrival order).
-            cache_line.last_used = self._time  # Timestamp use time for LRU (defines recency order).
-            is_hit = False  # Record miss result for both return value and history bookkeeping.
-            used_way_index = victim_way_index  # Record which way was filled for history printing.
+        performed_memory_read = False  # Track whether this access triggers a main-memory block read (fill).
+        performed_memory_write = False  # Track whether this access triggers a main-memory write (WT/NWA/WB).
+        performed_write_back = False  # Track whether this access triggers a dirty write-back eviction (WB only).
+        allocated_on_miss = False  # Track whether a miss allocates/fills a cache line (WA) or not (NWA).
 
-        self.access_history.append(  # Append a structured record so demos can print a nice trace table.
+        used_way_index: Optional[int] = None  # Track which way serviced the access (None when NWA write miss). 
+        evicted_tag: Optional[int] = None  # Track which tag was evicted (if any) for trace/debug printing.
+
+        if is_write:  # Handle write accesses (write-through/write-back, write-allocate/no-write-allocate).
+            self.writes += 1  # Increment write-access count for per-operation statistics.
+            if hit_way_index is not None:  # Write hit: the tag exists in the cache set.
+                self.hits += 1  # Increment global hit count.
+                self.write_hits += 1  # Increment write-hit count for write-specific metrics.
+                used_way_index = hit_way_index  # Record the way that contained the matching line.
+                cache_line = self.sets[set_index][hit_way_index]  # Select the cache line to update metadata/state.
+                cache_line.last_used = self._time  # Update recency because both reads and writes count as "use" in LRU.
+
+                if self.write_policy == "write-through":  # Write-through updates memory immediately on every write.
+                    self.memory_writes += 1  # Count a memory write for the store instruction.
+                    performed_memory_write = True  # Mark that this access performed a memory write.
+                    cache_line.dirty = False  # Dirty is not needed for write-through, keep it cleared for clarity.
+                else:  # Write-back defers memory writes until eviction by marking the line dirty.
+                    cache_line.dirty = True  # Mark dirty so a future eviction triggers a write-back to memory.
+
+                is_hit = True  # Record hit outcome for return value and history table.
+            else:  # Write miss: the tag is not present in the cache set.
+                self.misses += 1  # Increment global miss count.
+                self.write_misses += 1  # Increment write-miss count for write-specific metrics.
+
+                if self.write_allocate_policy == "write-allocate":  # Write-allocate fetches block into cache on a write miss.
+                    allocated_on_miss = True  # Mark that we will allocate/fill a cache line on this miss.
+                    victim_way_index = self._select_victim_way(set_index)  # Choose a way to fill (evict if necessary).
+                    used_way_index = victim_way_index  # Record which way we are going to fill for history printing.
+                    cache_line = self.sets[set_index][victim_way_index]  # Select victim line so we can evict/fill it.
+
+                    if cache_line.valid:  # Only a valid victim represents a real eviction event.
+                        evicted_tag = cache_line.tag  # Record evicted tag for trace/debug printing.
+                        self.evictions += 1  # Increment eviction counter to quantify replacement activity.
+                        if self.write_policy == "write-back" and cache_line.dirty:  # Dirty victims must be written back.
+                            self.write_backs += 1  # Increment write-back counter (subset of memory writes).
+                            self.memory_writes += 1  # Count the write-back as a memory write operation.
+                            performed_memory_write = True  # Mark that memory was written during this access.
+                            performed_write_back = True  # Mark specifically that it was a write-back event.
+
+                    self.memory_reads += 1  # Fetch the missed block from memory into the cache (block fill).
+                    performed_memory_read = True  # Mark that memory was read during this access.
+                    cache_line.valid = True  # Set Valid bit because the line now holds a real cache block.
+                    cache_line.tag = tag  # Install the new tag corresponding to the fetched block.
+                    cache_line.inserted_at = self._time  # Record fill time for FIFO ordering comparisons.
+                    cache_line.last_used = self._time  # Record use time for LRU recency comparisons.
+
+                    if self.write_policy == "write-through":  # After allocation, WT still writes through to memory.
+                        self.memory_writes += 1  # Count the actual store as a memory write operation (WT).
+                        performed_memory_write = True  # Mark that memory was written during this access.
+                        cache_line.dirty = False  # Keep dirty cleared because WT writes are immediately propagated.
+                    else:  # With write-back, we update cache and mark dirty without writing to memory now.
+                        cache_line.dirty = True  # Mark dirty because the store modified the cached block.
+
+                else:  # No-write-allocate writes directly to memory and does not fill the cache on a write miss.
+                    self.memory_writes += 1  # Count the store as a memory write to main memory.
+                    performed_memory_write = True  # Mark that memory was written during this access.
+                    allocated_on_miss = False  # Explicitly mark that no allocation occurred (cache unchanged).
+
+                is_hit = False  # Record miss outcome for return value and history table.
+        else:  # Handle read accesses (always allocate on read miss in this simplified model).
+            self.reads += 1  # Increment read-access count for per-operation statistics.
+            if hit_way_index is not None:  # Read hit: tag exists in the cache set.
+                self.hits += 1  # Increment global hit count.
+                self.read_hits += 1  # Increment read-hit count for read-specific metrics.
+                used_way_index = hit_way_index  # Record which way contained the matching line.
+                cache_line = self.sets[set_index][hit_way_index]  # Select the matching cache line for metadata update.
+                cache_line.last_used = self._time  # Update recency because reads count as "use" in LRU.
+                is_hit = True  # Record hit outcome for return value and history table.
+            else:  # Read miss: tag not present, so we must fetch the block from memory.
+                self.misses += 1  # Increment global miss count.
+                self.read_misses += 1  # Increment read-miss count for read-specific metrics.
+                allocated_on_miss = True  # Reads always allocate in this simplified simulator.
+
+                victim_way_index = self._select_victim_way(set_index)  # Choose a way to fill (evict if necessary).
+                used_way_index = victim_way_index  # Record which way we are going to fill for history printing.
+                cache_line = self.sets[set_index][victim_way_index]  # Select victim line so we can evict/fill it.
+
+                if cache_line.valid:  # Only a valid victim represents a real eviction event.
+                    evicted_tag = cache_line.tag  # Record evicted tag for trace/debug printing.
+                    self.evictions += 1  # Increment eviction counter to quantify replacement activity.
+                    if self.write_policy == "write-back" and cache_line.dirty:  # Dirty victims must be written back.
+                        self.write_backs += 1  # Increment write-back counter (subset of memory writes).
+                        self.memory_writes += 1  # Count the write-back as a memory write operation.
+                        performed_memory_write = True  # Mark that memory was written during this access.
+                        performed_write_back = True  # Mark specifically that it was a write-back event.
+
+                self.memory_reads += 1  # Fetch the missed block from memory into the cache (block fill).
+                performed_memory_read = True  # Mark that memory was read during this access.
+                cache_line.valid = True  # Set Valid bit because the line now holds a real cache block.
+                cache_line.tag = tag  # Install the new tag corresponding to the fetched block.
+                cache_line.inserted_at = self._time  # Record fill time for FIFO ordering comparisons.
+                cache_line.last_used = self._time  # Record use time for LRU recency comparisons.
+                cache_line.dirty = False  # Clear dirty on read fill because memory and cache are now consistent.
+
+                is_hit = False  # Record miss outcome for return value and history table.
+
+        dirty_after: Optional[bool] = None  # Capture dirty state after access for trace printing (None when no line).
+        if used_way_index is not None:  # Only accesses that touched a cache line can report dirty state.
+            dirty_after = self.sets[set_index][used_way_index].dirty  # Read dirty state from the final line state.
+
+        self.access_history.append(  # Append a structured record so demos/CLI can print a trace table.
             {
                 "address": address,  # Store the raw byte address being accessed.
+                "is_write": is_write,  # Store operation type so traces can show read vs write.
                 "tag": tag,  # Store extracted tag field for teaching and debugging.
                 "set_index": set_index,  # Store extracted set index for teaching and debugging.
                 "offset": offset,  # Store extracted block offset for completeness (not used for hit/miss here).
-                "way": used_way_index,  # Store the way used (hit way or victim way) for transparency.
+                "way": used_way_index,  # Store which way was used (None when NWA write misses bypass the cache).
                 "hit": is_hit,  # Store whether this access was a hit (True) or miss (False).
                 "evicted_tag": evicted_tag,  # Store evicted tag (None if no eviction occurred).
+                "allocated": allocated_on_miss,  # Store whether the cache allocated on this miss (WA vs NWA).
+                "mem_read": performed_memory_read,  # Store whether a memory read occurred during this access.
+                "mem_write": performed_memory_write,  # Store whether a memory write occurred during this access.
+                "write_back": performed_write_back,  # Store whether the memory write was specifically a write-back.
+                "dirty_after": dirty_after,  # Store dirty state after access for visibility into WB behavior.
             }
         )
 
-        return is_hit  # Return the hit/miss outcome so callers can compute their own stats if desired.
+        return is_hit  # Return hit/miss outcome so callers can compute their own stats if desired.
 
     def get_hit_rate(self) -> float:  # Compute hit rate as hits / (hits + misses).
         total_accesses = self.hits + self.misses  # Compute denominator for hit-rate calculation.
@@ -201,8 +436,19 @@ class SetAssociativeCache:  # Implement a configurable N-way set-associative cac
                 cache_line.tag = None  # Clear stored tag because the line no longer holds a block.
                 cache_line.inserted_at = 0  # Reset FIFO timestamp to a neutral default.
                 cache_line.last_used = 0  # Reset LRU timestamp to a neutral default.
+                cache_line.dirty = False  # Clear Dirty bit so write-back state does not leak across experiments.
         self.hits = 0  # Reset hit counter so the next experiment starts from zero.
         self.misses = 0  # Reset miss counter so the next experiment starts from zero.
+        self.evictions = 0  # Reset eviction counter so each experiment reports only its own replacements.
+        self.reads = 0  # Reset read counter so per-run stats start from zero.
+        self.writes = 0  # Reset write counter so per-run stats start from zero.
+        self.read_hits = 0  # Reset read-hit counter so per-run stats start from zero.
+        self.read_misses = 0  # Reset read-miss counter so per-run stats start from zero.
+        self.write_hits = 0  # Reset write-hit counter so per-run stats start from zero.
+        self.write_misses = 0  # Reset write-miss counter so per-run stats start from zero.
+        self.memory_reads = 0  # Reset memory-read counter so per-run traffic stats start from zero.
+        self.memory_writes = 0  # Reset memory-write counter so per-run traffic stats start from zero.
+        self.write_backs = 0  # Reset write-back counter so per-run traffic stats start from zero.
         self.access_history = []  # Reset history so printed traces reflect only the new run.
         self._time = 0  # Reset logical time to keep timestamps small and deterministic across runs.
 
@@ -216,6 +462,8 @@ class SetAssociativeCache:  # Implement a configurable N-way set-associative cac
         print(f"相連度 (Associativity / Ways): {self.associativity}-way")  # Show associativity in standard form.
         print(f"Set 數量 (Number of Sets):     {self.num_sets}")  # Show derived number of sets.
         print(f"替換策略 (Replacement):        {self.replacement_policy.upper()}")  # Show replacement policy used.
+        print(f"寫入策略 (Write Policy):       {self.write_policy.replace('-', '_').upper()}")  # Show write policy knob.
+        print(f"寫入配置 (Write Allocate):     {self.write_allocate_policy.replace('-', '_').upper()}")  # Show WA/NWA knob.
         print(f"位址寬度 (Address Width):      {self.address_bits} bits")  # Show the assumed address width.
         print("-" * 60)  # Print a divider before bit-field sizes.
         print(f"Tag 位元數 (Tag bits):         {self.tag_bits}")  # Show derived tag bit width.
@@ -225,45 +473,60 @@ class SetAssociativeCache:  # Implement a configurable N-way set-associative cac
 
     def print_access_history(self, max_entries: Optional[int] = None) -> None:  # Print a trace table of accesses.
         print("\n存取歷史 (Access History)")  # Print a bilingual header for the access trace section.
-        print("-" * 90)  # Print a wide divider because the table has many columns.
+        print("-" * 140)  # Print a wide divider because the table includes policy/traffic columns.
         print(  # Print the header row describing each field in the trace table.
-            f"{'Address':>10} | {'Tag':>8} | {'Set':>6} | {'Off':>4} | {'Way':>3} | {'Result':>6} | {'Evicted':>8}"
+            f"{'Address':>10} | {'Op':>2} | {'Tag':>8} | {'Set':>4} | {'Off':>4} | {'Way':>3} | "
+            f"{'Res':>4} | {'Evicted':>8} | {'Alloc':>5} | {'MemR':>4} | {'MemW':>4} | {'WB':>2} | {'Dirty':>5}"
         )
-        print("-" * 90)  # Print another divider to separate header from data rows.
+        print("-" * 140)  # Print another divider to separate header from data rows.
 
         entries = self.access_history  # Start with the full history list by default.
         if max_entries is not None:  # Allow demos to limit output volume for readability.
             entries = entries[: max_entries]  # Slice the history to the requested number of entries.
 
         for entry in entries:  # Print each recorded access in a consistent column format.
+            op_text = "W" if entry["is_write"] else "R"  # Render operation as a compact single-letter code.
             result_text = "Hit" if entry["hit"] else "Miss"  # Convert boolean into a human-friendly label.
-            evicted_text = "-" if entry["evicted_tag"] is None else str(entry["evicted_tag"])  # Show evicted tag.
+            way_text = "-" if entry["way"] is None else str(entry["way"])  # Render way index or '-' for bypasses.
+            evicted_text = "-" if entry["evicted_tag"] is None else str(entry["evicted_tag"])  # Render evicted tag.
+            alloc_text = "Yes" if entry["allocated"] else "No"  # Render whether miss allocated a line (WA vs NWA).
+            memr_text = "Yes" if entry["mem_read"] else "No"  # Render whether this access performed a memory read.
+            memw_text = "Yes" if entry["mem_write"] else "No"  # Render whether this access performed a memory write.
+            wb_text = "Y" if entry["write_back"] else "-"  # Render whether the memory write was a write-back (WB only).
+            if entry["dirty_after"] is None:  # Handle bypass case where there is no cache line to report on.
+                dirty_text = "-"  # Use '-' to mean "not applicable" rather than "clean".
+            else:  # When a cache line exists, show whether it is dirty after the access.
+                dirty_text = "Yes" if entry["dirty_after"] else "No"  # Render dirty state after the access.
             print(  # Print one formatted table row for this access.
-                f"{entry['address']:>10} | {entry['tag']:>8} | {entry['set_index']:>6} | "
-                f"{entry['offset']:>4} | {entry['way']:>3} | {result_text:>6} | {evicted_text:>8}"
+                f"{entry['address']:>10} | {op_text:>2} | {entry['tag']:>8} | {entry['set_index']:>4} | "
+                f"{entry['offset']:>4} | {way_text:>3} | {result_text:>4} | {evicted_text:>8} | "
+                f"{alloc_text:>5} | {memr_text:>4} | {memw_text:>4} | {wb_text:>2} | {dirty_text:>5}"
             )
 
-        print("-" * 90)  # Close the table with a divider.
+        print("-" * 140)  # Close the table with a divider.
         print(f"總存取次數 (Total): {len(self.access_history)}")  # Print total number of accesses recorded.
         print(f"Hit: {self.hits}, Miss: {self.misses}")  # Print aggregate hit/miss counts.
         print(f"命中率 (Hit Rate): {self.get_hit_rate():.2%}")  # Print computed hit rate as a percentage.
+        print(f"Reads: {self.reads}, Writes: {self.writes}")  # Print read/write mix so policy tradeoffs are visible.
+        print(f"Memory reads: {self.memory_reads}, Memory writes: {self.memory_writes} (write-backs: {self.write_backs})")  # Print traffic.
 
     def print_cache_state(self) -> None:  # Print current contents of all sets and ways.
         print("\n目前快取狀態 (Current Cache State)")  # Print a bilingual header for cache contents view.
-        print("-" * 80)  # Print a divider sized for the table we are about to print.
-        print(f"{'Set':>4} | {'Way':>3} | {'Valid':>5} | {'Tag':>10} | {'In':>8} | {'Used':>8}")  # Print header.
-        print("-" * 80)  # Print another divider to separate header from data rows.
+        print("-" * 92)  # Print a divider sized for the wider table including Dirty state.
+        print(f"{'Set':>4} | {'Way':>3} | {'Valid':>5} | {'Dirty':>5} | {'Tag':>10} | {'In':>8} | {'Used':>8}")  # Header.
+        print("-" * 92)  # Print another divider to separate header from data rows.
 
         for set_index, cache_set in enumerate(self.sets):  # Iterate over each set to print its ways.
             for way_index, cache_line in enumerate(cache_set):  # Iterate over each way inside the set.
                 valid_text = "Yes" if cache_line.valid else "No"  # Convert valid flag into readable text.
+                dirty_text = "Yes" if cache_line.dirty else "No"  # Convert dirty flag into readable text.
                 tag_text = "-" if cache_line.tag is None else str(cache_line.tag)  # Show tag or '-' when empty.
                 print(  # Print one row for each (set, way) pair so learners can see the full mapping.
-                    f"{set_index:>4} | {way_index:>3} | {valid_text:>5} | {tag_text:>10} | "
+                    f"{set_index:>4} | {way_index:>3} | {valid_text:>5} | {dirty_text:>5} | {tag_text:>10} | "
                     f"{cache_line.inserted_at:>8} | {cache_line.last_used:>8}"
                 )
 
-        print("-" * 80)  # Close the table with a divider.
+        print("-" * 92)  # Close the table with a divider.
 
 
 class DirectMappedCache(SetAssociativeCache):  # Keep backwards compatibility: DirectMappedCache = 1-way.
@@ -413,6 +676,74 @@ def build_arg_parser() -> argparse.ArgumentParser:  # Provide a small CLI to run
     parser = argparse.ArgumentParser(  # Build an argparse parser for selecting which demo to run.
         description="Set-Associative Cache Simulator demos (includes Direct-Mapped as 1-way).",  # CLI help text.
     )
+    parser.add_argument(  # Add a cache-size option so users can experiment without editing code.
+        "--cache-size",  # Use a descriptive flag name matching common cache terminology.
+        type=int,  # Parse as integer bytes to keep configuration explicit and consistent.
+        default=256,  # Default to a small cache so printed tables remain readable in demos and CLI runs.
+        help="Cache size in bytes (default: 256).",  # Provide a short help string for `--help` output.
+    )
+    parser.add_argument(  # Add a block-size option so users can see Offset bits change with line size.
+        "--block-size",  # Use a descriptive flag name matching common cache terminology.
+        type=int,  # Parse as integer bytes for a concrete cache geometry.
+        default=64,  # Default to 64B because it is a typical cache-line size on many systems.
+        help="Block (cache line) size in bytes (default: 64).",  # Explain meaning and default.
+    )
+    parser.add_argument(  # Add an associativity option so users can compare 1-way vs N-way behavior.
+        "--ways",  # Use a short but standard term (ways) for associativity in caches.
+        type=int,  # Parse as integer because associativity is a count of lines per set.
+        default=1,  # Default to 1-way (direct-mapped) to preserve simple baseline behavior.
+        help="Associativity (N-way). 1 = direct-mapped (default: 1).",  # Explain interpretation.
+    )
+    parser.add_argument(  # Add a replacement policy option to compare FIFO vs LRU behavior.
+        "--policy",  # Use a short flag name because this is a common knob to tweak.
+        choices=["lru", "fifo"],  # Restrict to supported policies so errors are caught by argparse.
+        default="lru",  # Default to LRU because it is widely discussed and typically performs well.
+        help="Replacement policy: lru or fifo (default: lru).",  # Describe allowed values and default.
+    )
+    parser.add_argument(  # Add a write-policy option to compare write-through vs write-back behavior.
+        "--write-policy",  # Keep the flag name explicit because write policies are easy to mix up.
+        choices=["write-through", "write-back"],  # Restrict to canonical names; aliases are handled inside the class.
+        default="write-back",  # Default to write-back because it is common in modern caches and highlights Dirty.
+        help="Write policy: write-through or write-back (default: write-back).",  # Provide short help text.
+    )
+    parser.add_argument(  # Add a write-allocation option to compare WA vs NWA on write misses.
+        "--write-allocate",  # Use explicit naming so the option is self-explanatory in `--help`.
+        choices=["write-allocate", "no-write-allocate"],  # Restrict to canonical names for clarity.
+        default="write-allocate",  # Default to write-allocate because it pairs naturally with write-back.
+        help="Write-miss allocation: write-allocate or no-write-allocate (default: write-allocate).",  # Help text.
+    )
+    parser.add_argument(  # Add an address-bits option to match textbook-style Tag/Index/Offset calculations.
+        "--address-bits",  # Use a descriptive name because address width is central to bit-field breakdown.
+        type=int,  # Parse as integer bit width (e.g., 16, 32, 48).
+        default=32,  # Default to 32-bit because it is common in textbook examples and embedded contexts.
+        help="Address width in bits (default: 32).",  # Provide short help for `--help` output.
+    )
+    input_group = parser.add_mutually_exclusive_group()  # Ensure users provide addresses via one input method.
+    input_group.add_argument(  # Allow specifying an address sequence directly on the command line.
+        "--addresses",  # Provide CLI input without needing a file (useful for quick experiments).
+        nargs="+",  # Accept one or more tokens; tokens may include commas (parsed later).
+        help="Access sequence, e.g. --addresses 0 64 128 or --addresses w:0 r:64 w:0x80 (supports 0x..).",  # Usage examples.
+    )
+    input_group.add_argument(  # Allow providing a file containing addresses for longer sequences.
+        "--addr-file",  # Keep the name short but explicit to avoid confusion with other file inputs.
+        help="Path to a text file containing addresses (supports comments with '#').",  # Describe file format briefly.
+    )
+    parser.add_argument(  # Add a flag to print the access trace table for the provided sequence.
+        "--trace",  # Use a simple boolean flag to opt into verbose per-access tracing.
+        action="store_true",  # Store True when flag present; otherwise False.
+        help="Print access history (trace table).",  # Explain what this flag controls.
+    )
+    parser.add_argument(  # Add an option to limit trace output length for large address sequences.
+        "--max-trace",  # Keep name explicit to make behavior discoverable via `--help`.
+        type=int,  # Parse as integer number of entries.
+        default=200,  # Default limit to keep output manageable by default.
+        help="Maximum trace entries to print when --trace is enabled (default: 200).",  # Explain default behavior.
+    )
+    parser.add_argument(  # Add a flag to print final cache state after running a custom sequence.
+        "--state",  # Use a short flag name to reduce typing in terminal experiments.
+        action="store_true",  # Store True when flag present; otherwise False.
+        help="Print final cache state (sets/ways).",  # Explain what this flag controls.
+    )
     parser.add_argument(  # Add an option to select which demo(s) to run.
         "--demo",  # Use a clear flag name that communicates intent.
         choices=["all", "basic", "conflict", "sequential", "policy"],  # Restrict to known demo keys.
@@ -432,14 +763,53 @@ def main() -> None:  # Entry point that runs demos in a deterministic order.
     print("本程式示範 N-way Set-Associative Cache（包含 Direct-Mapped 作為 1-way 特例）。")  # Provide short intro.
     print("你可以觀察 Hit/Miss、Set/Way、以及 LRU/FIFO 替換行為的差異。")  # Explain what to look for.
 
-    if args.demo in {"all", "basic"}:  # Decide whether to run the basic demo based on CLI selection.
-        demo_basic()  # Run demo 1: basic cache operation with 2-way associativity.
-    if args.demo in {"all", "conflict"}:  # Decide whether to run the conflict demo based on CLI selection.
-        demo_conflict_miss()  # Run demo 2: conflict misses vs associativity.
-    if args.demo in {"all", "sequential"}:  # Decide whether to run the locality demo based on CLI selection.
-        demo_sequential_access()  # Run demo 3: sequential vs strided access.
-    if args.demo in {"all", "policy"}:  # Decide whether to run the policy demo based on CLI selection.
-        demo_replacement_policies()  # Run demo 4: LRU vs FIFO behavior.
+    if args.addresses is not None or args.addr_file is not None:  # If user provided input addresses, run CLI mode.
+        if args.addresses is not None:  # Prefer direct CLI list when provided.
+            accesses = parse_accesses_from_tokens(args.addresses)  # Parse tokens into structured read/write accesses.
+        else:  # Otherwise, parse from file when --addr-file is used.
+            accesses = parse_accesses_from_file(args.addr_file)  # Load and parse file-based read/write accesses.
+
+        cache = SetAssociativeCache(  # Construct a cache using CLI-provided geometry and replacement policy.
+            cache_size=args.cache_size,  # Use user-specified cache size in bytes.
+            block_size=args.block_size,  # Use user-specified block size in bytes.
+            associativity=args.ways,  # Use user-specified associativity (ways per set).
+            replacement_policy=args.policy,  # Use user-specified replacement policy (lru|fifo).
+            address_bits=args.address_bits,  # Use user-specified address width for bit-field calculations.
+            write_policy=args.write_policy,  # Use user-specified write policy (write-through|write-back).
+            write_allocate_policy=args.write_allocate,  # Use user-specified write-miss allocation (WA|NWA).
+        )
+        cache.print_config()  # Print configuration so users can verify Tag/Index/Offset sizes.
+
+        for access in accesses:  # Iterate through the provided access sequence in order.
+            cache.access(access.address, is_write=access.is_write)  # Run each read/write access through the simulator.
+
+        print("\n摘要 (Summary)")  # Print a short bilingual summary header after simulation finishes.
+        print("-" * 60)  # Print a divider to frame the summary section.
+        total_accesses = cache.hits + cache.misses  # Compute total accesses so percentages are easy to interpret.
+        eviction_rate = 0.0 if total_accesses == 0 else cache.evictions / total_accesses  # Compute eviction rate.
+        print(f"Total accesses: {total_accesses}")  # Print total number of accesses processed.
+        print(f"Reads: {cache.reads}, Writes: {cache.writes}")  # Print read/write mix for policy tradeoff understanding.
+        print(f"Hits: {cache.hits}")  # Print hit count for transparency and cross-checking.
+        print(f"Misses: {cache.misses}")  # Print miss count for transparency and cross-checking.
+        print(f"Hit rate: {cache.get_hit_rate():.2%}")  # Print hit rate as a percentage for quick comparison.
+        print(f"Evictions: {cache.evictions}")  # Print eviction count to quantify replacement activity.
+        print(f"Eviction rate: {eviction_rate:.2%}")  # Print eviction rate as a percentage of total accesses.
+        print(f"Memory reads: {cache.memory_reads}")  # Print block reads from memory to show miss cost.
+        print(f"Memory writes: {cache.memory_writes} (write-backs: {cache.write_backs})")  # Print memory writes breakdown.
+
+        if args.trace:  # Optionally print per-access history when requested.
+            cache.print_access_history(max_entries=args.max_trace)  # Print trace table, optionally truncated.
+        if args.state:  # Optionally print final cache contents when requested.
+            cache.print_cache_state()  # Print set/way state so users can see which tags remain.
+    else:  # If no address input was provided, fall back to built-in teaching demos.
+        if args.demo in {"all", "basic"}:  # Decide whether to run the basic demo based on CLI selection.
+            demo_basic()  # Run demo 1: basic cache operation with 2-way associativity.
+        if args.demo in {"all", "conflict"}:  # Decide whether to run the conflict demo based on CLI selection.
+            demo_conflict_miss()  # Run demo 2: conflict misses vs associativity.
+        if args.demo in {"all", "sequential"}:  # Decide whether to run the locality demo based on CLI selection.
+            demo_sequential_access()  # Run demo 3: sequential vs strided access.
+        if args.demo in {"all", "policy"}:  # Decide whether to run the policy demo based on CLI selection.
+            demo_replacement_policies()  # Run demo 4: LRU vs FIFO behavior.
 
     print("\n" + "=" * 70)  # Print a divider to visually separate the ending from demo outputs.
     print("實驗完成！")  # Print a completion message to indicate the script finished successfully.
