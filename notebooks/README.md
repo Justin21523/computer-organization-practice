@@ -50,6 +50,10 @@
   - 對應工具：`05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
   - 重點：L1-only vs L1+L2 的 memory traffic（以 L2->Mem 為準）、tile sweep 在 L2 存在時的差異、掃 L2 size 看容量效應
   - 讀我：`notebooks/docs/week10_multilevel_cache_amat_matmul_tile_sweep.md`
+- `notebooks/week11_vm_tlb_mapping_affects_cache_matmul.ipynb`：Week 11（VM/TLB→Cache）page size / TLB / page coloring 影響 matmul 的統計
+  - 對應工具：`05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py` + `05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
+  - 重點：VA→PA 後再跑 cache、`sets > page_size/line_size` 時 PPN 進入 index、frame order（coloring）如何改變 conflict 與 write-backs
+  - 讀我：`notebooks/docs/week11_vm_tlb_mapping_affects_cache_matmul.md`
 
 ## 使用方式
 
