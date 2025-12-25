@@ -63,6 +63,10 @@
   - 對應工具：`05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py` + `05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
   - 重點：4KB vs 2MB 下 `sets > page_lines` 的差異（page coloring 是否有效）、`same-color-first` 如何讓 `mem_tx` 暴增、以及 frames 太小時 `page_fault_latency` 如何把瓶頸推回 VM 端
   - 讀我：`notebooks/docs/week13_page_size_coloring_and_vm_thrashing_with_l2.md`
+- `notebooks/week14_l2_associativity_mitigates_page_coloring.ipynb`：Week 14（L2 ways sweep）用 associativity 緩解 page coloring 的 worst-case
+  - 對應工具：`05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py` + `05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
+  - 重點：ways 增加 → sets/colors 下降 → `same-color-first` 的 `mem_tx_ratio` 逐步收斂；到 `colors=1` 時兩種 order 趨近一致
+  - 讀我：`notebooks/docs/week14_l2_associativity_mitigates_page_coloring.md`
 
 ## 使用方式
 
