@@ -67,6 +67,10 @@
   - 對應工具：`05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py` + `05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
   - 重點：ways 增加 → sets/colors 下降 → `same-color-first` 的 `mem_tx_ratio` 逐步收斂；到 `colors=1` 時兩種 order 趨近一致
   - 讀我：`notebooks/docs/week14_l2_associativity_mitigates_page_coloring.md`
+- `notebooks/week15_page_size_sweep_mitigates_page_coloring.ipynb`：Week 15（page size sweep）固定 L2 2-way，看 page size 變大如何讓 worst-case 收斂
+  - 對應工具：`05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py` + `05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
+  - 重點：page size 變大 → `page_lines` 變大 → `colors` 下降；到 `page_size >= cache_size/ways` 時 `colors=1`，`mem_tx_ratio` 收斂到 1.0x
+  - 讀我：`notebooks/docs/week15_page_size_sweep_mitigates_page_coloring.md`
 
 ## 使用方式
 
