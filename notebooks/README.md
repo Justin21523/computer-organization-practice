@@ -46,6 +46,10 @@
   - 重點：C 的 write-once vs RMW、WT/WB × WA/NWA 的 memory traffic、blocked tile size sweep
   - 讀我：`notebooks/docs/week9_matrix_multiply_write_policies_and_tile_sweep.md`
   - 追加跑測筆記（改 N / L1 / tile_sizes）：`notebooks/docs/20251225_week9_parameter_variants_notes.md`
+- `notebooks/week10_multilevel_cache_amat_matmul_tile_sweep.ipynb`：Week 10（多層快取）L1/L2 + AMAT-like + matmul tile sweep
+  - 對應工具：`05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
+  - 重點：L1-only vs L1+L2 的 memory traffic（以 L2->Mem 為準）、tile sweep 在 L2 存在時的差異、掃 L2 size 看容量效應
+  - 讀我：`notebooks/docs/week10_multilevel_cache_amat_matmul_tile_sweep.md`
 
 ## 使用方式
 
