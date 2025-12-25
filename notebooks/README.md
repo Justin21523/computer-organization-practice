@@ -41,6 +41,10 @@
   - 對應工具：`05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py` + `05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
   - 重點：FIFO Belady anomaly、dirty pages 的 `disk_writes`、working set vs frames 的 thrashing threshold、用 E2E-like 看瓶頸
   - 讀我：`notebooks/docs/week8_page_replacement_and_thrashing.md`
+- `notebooks/week9_matrix_multiply_write_policies_and_tile_sweep.ipynb`：Week 9（矩陣乘法）更真實寫入模型 + Write policy + Tile sweep
+  - 對應工具：`05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
+  - 重點：C 的 write-once vs RMW、WT/WB × WA/NWA 的 memory traffic、blocked tile size sweep
+  - 讀我：`notebooks/docs/week9_matrix_multiply_write_policies_and_tile_sweep.md`
 
 ## 使用方式
 
