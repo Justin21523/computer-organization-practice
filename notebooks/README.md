@@ -59,6 +59,10 @@
   - 重點：同一份 trace 同時看 `vm_pen`（TLB/PT/PF）、`L2_cy`（L2）、`Mem_cy`（memory）與 `L2->Mem traffic (mem_tx)`，快速判斷瓶頸落點
   - 讀我：`notebooks/docs/week12_e2e_vm_to_multilevel_cache_amat.md`
   - 延伸（sweep + thrashing）：`notebooks/docs/week12_sweep_and_thrashing_extensions.md`
+- `notebooks/week13_page_size_coloring_and_vm_thrashing_with_l2.ipynb`：Week 13（Page size × coloring × thrashing）把 mapping 與 page faults 放進同一張 E2E 表比較
+  - 對應工具：`05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py` + `05-memory-hierarchy/01-cache-basics/python/cache_simulator.py`
+  - 重點：4KB vs 2MB 下 `sets > page_lines` 的差異（page coloring 是否有效）、`same-color-first` 如何讓 `mem_tx` 暴增、以及 frames 太小時 `page_fault_latency` 如何把瓶頸推回 VM 端
+  - 讀我：`notebooks/docs/week13_page_size_coloring_and_vm_thrashing_with_l2.md`
 
 ## 使用方式
 
