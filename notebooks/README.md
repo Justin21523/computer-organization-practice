@@ -36,6 +36,7 @@
   - 對應工具：`05-memory-hierarchy/01-cache-basics/python/cache_simulator.py` + `05-memory-hierarchy/06-page-table-and-tlb/python/vm_trace_simulator.py`
   - 重點：WT/WB × WA/NWA 的 memory traffic、page coloring 直覺（frame allocation order）如何改變 cache conflicts、掃 `tlb_entries` × `page_size`
   - 讀我：`notebooks/docs/week7_cache_tuning_and_vm_thrashing.md`
+  - 本機實測紀錄（可直接抄筆記）：`notebooks/docs/20251225_week7_local_run_notes.md`
 
 ## 使用方式
 
